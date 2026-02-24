@@ -1,9 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using CryptoNanoSystem.Backend.Data;
 using CryptoNanoSystem.Backend.Models;
-using System.Net.Http.Json;
-using CryptoNanoSystem.Backend.DTOs;
+using CryptoNanoSystem.Backend.Services;
 
 namespace CryptoNanoSystem.Backend.Controllers
 {
@@ -11,29 +8,24 @@ namespace CryptoNanoSystem.Backend.Controllers
     [Route("api/[controller]")]
     public class TransactionsController : ControllerBase
     {
-        private readonly CryptoContext _context;
-        private readonly HttpClient _http;
+        private readonly ITransactionService _service;
 
-        public TransactionsController(CryptoContext context)
+        public TransactionsController(ITransactionService service)
         {
-            _context = context;
-            _http = new HttpClient();
+            _service = service;
         }
 
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
-            var transactions = await _context.Transactions
-                .OrderByDescending(x => x.Datetime)
-                .ToListAsync();
-
+            var transactions = await _service.GetAllAsync();
             return Ok(transactions);
         }
 
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
-            var tx = await _context.Transactions.FindAsync(id);
+            var tx = await _service.GetByIdAsync(id);
             if (tx == null) return NotFound();
 
             return Ok(tx);
@@ -42,82 +34,30 @@ namespace CryptoNanoSystem.Backend.Controllers
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] Transaction newTx)
         {
-            // Normalización
-            newTx.Action = (newTx.Action ?? "").Trim().ToLower();
-            newTx.CryptoCode = (newTx.CryptoCode ?? "").Trim().ToLower();
+            var result = await _service.CreateAsync(newTx);
 
-            if (newTx.CryptoAmount <= 0)
-                return BadRequest("La cantidad debe ser mayor a 0.");
+            if (!result.Success)
+                return BadRequest(result.Error);
 
-            if (newTx.Action != "purchase" && newTx.Action != "sale")
-                return BadRequest("Action debe ser 'purchase' o 'sale'.");
-
-            // Validación para ventas
-            if (newTx.Action == "sale")
-            {
-                var totalComprado = await _context.Transactions
-                    .Where(t => t.CryptoCode == newTx.CryptoCode && t.Action == "purchase")
-                    .SumAsync(t => (decimal?)t.CryptoAmount) ?? 0;
-
-                var totalVendido = await _context.Transactions
-                    .Where(t => t.CryptoCode == newTx.CryptoCode && t.Action == "sale")
-                    .SumAsync(t => (decimal?)t.CryptoAmount) ?? 0;
-
-                var disponible = totalComprado - totalVendido;
-
-                if (newTx.CryptoAmount > disponible)
-                    return BadRequest($"No tenés suficiente {newTx.CryptoCode}. Disponible: {disponible}");
-            }
-
-            // Obtener precio actual
-            string url = $"https://criptoya.com/api/satoshitango/{newTx.CryptoCode}/ars";
-            var priceResponse = await _http.GetFromJsonAsync<CryptoPriceResponse>(url);
-
-            if (priceResponse == null)
-                return BadRequest("No se pudo obtener el precio desde CriptoYa.");
-
-            decimal price = priceResponse.bid;
-
-            // Calcular dinero
-            newTx.Money = newTx.CryptoAmount * price;
-
-            // Guardar
-            _context.Transactions.Add(newTx);
-            await _context.SaveChangesAsync();
-
-            return CreatedAtAction(nameof(GetById), new { id = newTx.Id }, newTx);
+            return CreatedAtAction(nameof(GetById),
+                new { id = result.Data!.Id },
+                result.Data);
         }
 
         [HttpPatch("{id}")]
         public async Task<IActionResult> Update(int id, [FromBody] Transaction updated)
         {
-            var tx = await _context.Transactions.FindAsync(id);
+            var tx = await _service.UpdateAsync(id, updated);
             if (tx == null) return NotFound();
 
-            if (!string.IsNullOrWhiteSpace(updated.Action))
-                tx.Action = updated.Action.Trim().ToLower();
-
-            if (!string.IsNullOrWhiteSpace(updated.CryptoCode))
-                tx.CryptoCode = updated.CryptoCode.Trim().ToLower();
-
-            tx.CryptoAmount = updated.CryptoAmount != 0 ? updated.CryptoAmount : tx.CryptoAmount;
-            tx.Money = updated.Money != 0 ? updated.Money : tx.Money;
-
-            if (updated.Datetime != default)
-                tx.Datetime = updated.Datetime;
-
-            await _context.SaveChangesAsync();
             return Ok(tx);
         }
 
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var tx = await _context.Transactions.FindAsync(id);
-            if (tx == null) return NotFound();
-
-            _context.Transactions.Remove(tx);
-            await _context.SaveChangesAsync();
+            var deleted = await _service.DeleteAsync(id);
+            if (!deleted) return NotFound();
 
             return NoContent();
         }

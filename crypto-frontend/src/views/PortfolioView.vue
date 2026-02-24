@@ -35,9 +35,9 @@
     onMounted(async () => {
         const res = await getPortfolio();
 
-        items.value = res.data.filter(x => x.crypto);
-        const totalObj = res.data.find(x => x.total !== undefined);
-        total.value = totalObj ? totalObj.total : 0;
+        items.value = res.data.assets;
+        total.value = res.data.total;
     });
 </script>
+
 
