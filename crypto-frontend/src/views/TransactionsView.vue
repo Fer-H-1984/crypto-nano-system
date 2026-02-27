@@ -54,7 +54,7 @@ import { deleteTransaction } from "../services/transactions.service";
     };
 
     const remove = async (id) => {
-        if (!confirm("¿Seguro que querés borrar?")) return;
+        if (!confirm("ï¿½Seguro que querï¿½s borrar?")) return;
         await deleteTransaction(id);
         transactions.value = transactions.value.filter(t => t.id !== id);
     };
@@ -66,3 +66,4 @@ onMounted(async () => {
   transactions.value = res.data;
 });
 </script>
+
